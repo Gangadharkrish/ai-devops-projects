@@ -1,0 +1,29 @@
+{
+  // Codespace setup as code: every new codespace gets the same tools and cluster.
+  "name": "ai-devops-projects",
+  // Microsoft's general-purpose image: Docker, Python, Node, Git already included.
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "features": {
+    // kubectl (helm and minikube not needed)
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": { "helm": "none", "minikube": "none" },
+    // kind = Kubernetes running inside Docker
+    "ghcr.io/devcontainers-extra/features/kind:1": {}
+  },
+  // Small machine is enough; also keeps usage low.
+  "hostRequirements": { "cpus": 2 },
+  // Asks for these Codespaces secrets when the codespace is created.
+  "secrets": {
+    "OPENROUTER_API_KEY": { "description": "OpenRouter API key (free models only)" },
+    "OPENROUTER_MODEL": { "description": "Comma-separated free model fallback list" }
+  },
+  // Create the kind cluster + broken test apps on every start (skips if they exist).
+  "postStartCommand": "bash .devcontainer/setup-cluster.sh",
+  "forwardPorts": [3000, 8000],
+  "portsAttributes": {
+    "3000": { "label": "frontend" },
+    "8000": { "label": "backend" }
+  },
+  "customizations": {
+    "vscode": { "extensions": ["anthropic.claude-code", "ms-kubernetes-tools.vscode-kubernetes-tools"] }
+  }
+}
