@@ -6,7 +6,11 @@ set -euo pipefail
 CLUSTER=ai-agent
 KIND_VERSION=v0.29.0
 SCENARIOS=01-k8s-troubleshooting-agent/test-scenarios/broken-apps.yaml
-ARCH=$(dpkg --print-architecture)   # amd64 or arm64
+# CPU type: x86_64 -> amd64, aarch64 -> arm64 (works on any Linux)
+case "$(uname -m)" in
+  aarch64|arm64) ARCH=arm64 ;;
+  *) ARCH=amd64 ;;
+esac
 
 # 1. kubectl: the Kubernetes command-line tool (latest stable release)
 if ! command -v kubectl >/dev/null 2>&1; then
