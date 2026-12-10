@@ -1,8 +1,13 @@
 services:
   backend:
     build: ./backend
-    ports:
-      - "8000:8000"
+    # Host networking so 127.0.0.1 inside the container reaches the kind API
+    # server (kind publishes it on the host's 127.0.0.1). The backend listens
+    # directly on the host's port 8000, so no "ports:" mapping is needed.
+    network_mode: host
+    volumes:
+      # kubeconfig for the kind cluster, read-only. Never baked into the image.
+      - ${HOME}/.kube/config:/home/appuser/.kube/config:ro
     # Secrets come from backend/.env (git-ignored). Optional, so the app
     # still starts before you've created it.
     env_file:

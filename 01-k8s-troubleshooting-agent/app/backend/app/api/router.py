@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import health
+from app.api.routes import health, investigate
 
 api_router = APIRouter()
 api_router.include_router(health.router)
-# Future: api_router.include_router(investigations.router)
+api_router.include_router(investigate.router)

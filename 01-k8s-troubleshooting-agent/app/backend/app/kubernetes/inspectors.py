@@ -1,21 +1,12 @@
-"""Placeholders. Implemented in prompt 02."""
+"""One import point for every inspector in the investigation layer.
 
+    from app.kubernetes.inspectors import inspect_pods, collect_logs, ...
+"""
 
-def inspect_pods():
-    pass
+from app.kubernetes.deployments import inspect_deployments
+from app.kubernetes.events import analyze_events
+from app.kubernetes.logs import collect_logs
+from app.kubernetes.network import inspect_network
+from app.kubernetes.pods import inspect_pods
 
-
-def collect_logs():
-    pass
-
-
-def analyze_events():
-    pass
-
-
-def inspect_deployments():
-    pass
-
-
-def inspect_network():
-    pass
+__all__ = ["inspect_pods", "collect_logs", "analyze_events", "inspect_deployments", "inspect_network"]
