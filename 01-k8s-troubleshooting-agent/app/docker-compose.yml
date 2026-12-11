@@ -15,6 +15,11 @@ services:
         required: false
     environment:
       CORS_ORIGINS: http://localhost:3000
+      # Passed through from the codespace environment (Codespaces secret).
+      # Never write the key into a file.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      # Comma-separated list of models, tried in order
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s

@@ -17,8 +17,16 @@ class Settings(BaseSettings):
 
     # SecretStr hides the value when printed or logged
     openrouter_api_key: SecretStr = SecretStr("")
+    # Comma-separated list of models, tried in order (fallback on 429/5xx/timeout)
     openrouter_model: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    # Seconds to wait for ONE model to answer (free reasoning models can be slow)
+    openrouter_timeout_seconds: float = 90.0
     kubeconfig_path: str = ""
+
+    @property
+    def openrouter_model_list(self) -> list[str]:
+        return [model.strip() for model in self.openrouter_model.split(",") if model.strip()]
 
     @property
     def cors_origin_list(self) -> list[str]:

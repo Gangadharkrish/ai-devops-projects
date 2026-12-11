@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.models.diagnosis import Diagnosis
+
 
 class InvestigateRequest(BaseModel):
     # Kubernetes namespace names are DNS labels: lowercase letters, digits and "-"
@@ -14,6 +16,8 @@ class InvestigateRequest(BaseModel):
         description="Namespace to investigate. Leave empty for all namespaces.",
         examples=["demo"],
     )
+    # False = only collect evidence (prompt 02 behaviour), skip the LLM call
+    analyze: bool = Field(default=True, description="Run AI root cause analysis on the evidence.")
 
 
 class Investigation(BaseModel):
@@ -26,7 +30,11 @@ class Investigation(BaseModel):
 
 
 class InvestigateResponse(BaseModel):
-    # "partial" = some sections could not be collected (see errors)
+    # "partial" = some sections could not be collected, or the AI analysis
+    # failed (see errors; the AI error is under errors["ai"])
     status: Literal["success", "partial"]
     errors: dict[str, str] = {}
+    # AI result (None if analysis was skipped or failed)
+    diagnosis: Diagnosis | None = None
+    model_used: str | None = None
     investigation: Investigation

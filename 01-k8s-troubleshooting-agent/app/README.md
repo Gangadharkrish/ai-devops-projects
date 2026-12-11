@@ -41,7 +41,7 @@ backend/app/
   api/             HTTP routes (GET /health)
   models/          Pydantic response models
   kubernetes/      kubectl investigation (prompt 02, placeholders)
-  ai/              OpenRouter reasoning (prompt 03, placeholders)
+  ai/              OpenRouter reasoning (prompt 03): prompt builder, LLM client, analyzer
   services/        ties investigation and AI together (placeholder)
 frontend/src/
   app/             Next.js pages, layout, React Query provider
