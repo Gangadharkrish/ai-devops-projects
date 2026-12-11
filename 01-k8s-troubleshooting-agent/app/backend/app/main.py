@@ -9,6 +9,7 @@ from loguru import logger
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.logging import setup_logging
+from app.db.database import init_db
 
 settings = get_settings()
 setup_logging(settings.log_level)
@@ -20,6 +21,7 @@ async def lifespan(app: FastAPI):
     logger.info("CORS origins: {}", settings.cors_origin_list)
     # Log only WHETHER the key is set, never the key itself
     logger.info("OpenRouter key configured: {}", bool(settings.openrouter_api_key.get_secret_value()))
+    init_db(settings.database_url)  # history; the app still runs if this fails
     yield
     logger.info("Shutting down {}", settings.service_name)
 

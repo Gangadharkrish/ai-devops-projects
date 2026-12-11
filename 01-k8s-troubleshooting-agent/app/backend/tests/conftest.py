@@ -31,3 +31,11 @@ def fake_llm(monkeypatch):
 
     monkeypatch.setattr(agent, "chat_json", fake_chat_json)
 
+
+
+@pytest.fixture(autouse=True)
+def temp_history_db(tmp_path):
+    """Each test gets its own empty SQLite history file."""
+    from app.db.database import init_db
+
+    assert init_db(f"sqlite:///{tmp_path}/test.db")

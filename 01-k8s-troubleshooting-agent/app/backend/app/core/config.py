@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     openrouter_timeout_seconds: float = 90.0
     kubeconfig_path: str = ""
 
+    # Investigation history (SQLite file, relative to the working directory)
+    database_url: str = "sqlite:///data/investigations.db"
+    # Label saved in history when the client doesn't send ?cluster= (the kind context name)
+    cluster_name: str = "kind-ai-agent"
+
     @property
     def openrouter_model_list(self) -> list[str]:
         return [model.strip() for model in self.openrouter_model.split(",") if model.strip()]

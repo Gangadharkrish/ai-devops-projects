@@ -31,7 +31,8 @@ COPY app ./app
 # Run as a non-root user (safer). UID 1000 matches the host user that owns
 # ~/.kube/config (mode 600), so the mounted kubeconfig is readable.
 ARG APP_UID=1000
-RUN useradd --create-home --uid ${APP_UID} appuser
+RUN useradd --create-home --uid ${APP_UID} appuser \
+    && mkdir -p /code/data && chown appuser:appuser /code/data
 USER appuser
 
 EXPOSE 8000

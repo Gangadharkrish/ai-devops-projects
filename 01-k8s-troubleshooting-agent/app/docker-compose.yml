@@ -1,6 +1,11 @@
 services:
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        # The container user gets your UID, so it can write the mounted
+        # backend/data/ folder (investigation history). Default 1000 = codespace user.
+        APP_UID: ${APP_UID:-1000}
     # Host networking so 127.0.0.1 inside the container reaches the kind API
     # server (kind publishes it on the host's 127.0.0.1). The backend listens
     # directly on the host's port 8000, so no "ports:" mapping is needed.
@@ -8,6 +13,9 @@ services:
     volumes:
       # kubeconfig for the kind cluster, read-only. Never baked into the image.
       - ${HOME}/.kube/config:/home/appuser/.kube/config:ro
+      # Investigation history (SQLite) survives container restarts.
+      # backend/data/ is in git (with a .gitkeep) so it is owned by you, not root.
+      - ./backend/data:/code/data
     # Secrets come from backend/.env (git-ignored). Optional, so the app
     # still starts before you've created it.
     env_file:

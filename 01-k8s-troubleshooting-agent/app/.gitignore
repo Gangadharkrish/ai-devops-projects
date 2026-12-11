@@ -4,5 +4,10 @@ __pycache__/
 .venv/
 .pytest_cache/
 
+# Investigation history (SQLite). Keep the folder (.gitkeep) so Docker
+# doesn't create it as root, which the non-root container user can't write.
+backend/data/*
+!backend/data/.gitkeep
+
 # Next.js
 next-env.d.ts

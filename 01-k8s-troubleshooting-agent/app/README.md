@@ -1,7 +1,14 @@
 # AI Kubernetes Agent: app
 
-Prompt 01 (project setup) is done: a FastAPI backend, a Next.js frontend and Docker.
-Kubernetes and AI logic are placeholders and come in prompts 02 and 03.
+A FastAPI backend, a Next.js dashboard and Docker. Prompts 01-04 are done:
+Kubernetes investigation, AI diagnosis (OpenRouter), realtime progress (SSE)
+and investigation history (SQLite).
+
+API:
+- `GET  /health`
+- `POST /investigate` evidence + AI diagnosis as one JSON response
+- `GET  /investigate/stream?namespace=demo` the same, as Server-Sent Events (progress steps, then `diagnosis`)
+- `GET  /history` the 20 most recent investigations (stored in `backend/data/investigations.db`)
 
 ## Run with Docker
 
@@ -38,11 +45,12 @@ npm run dev                      # http://localhost:3000
 backend/app/
   main.py          FastAPI app, CORS, startup
   core/            settings (env vars) and logging
-  api/             HTTP routes (GET /health)
+  api/             HTTP routes (/health, /investigate, /investigate/stream, /history)
+  db/              SQLite history (SQLAlchemy)
   models/          Pydantic response models
   kubernetes/      kubectl investigation (prompt 02, placeholders)
   ai/              OpenRouter reasoning (prompt 03): prompt builder, LLM client, analyzer
-  services/        ties investigation and AI together (placeholder)
+  services/        investigation, diagnosis, SSE stream and history services
 frontend/src/
   app/             Next.js pages, layout, React Query provider
   components/      UI pieces

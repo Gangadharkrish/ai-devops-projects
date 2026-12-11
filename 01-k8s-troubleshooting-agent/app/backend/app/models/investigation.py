@@ -7,12 +7,15 @@ from pydantic import BaseModel, Field
 from app.models.diagnosis import Diagnosis
 
 
+# Kubernetes namespace names are DNS labels: lowercase letters, digits and "-"
+NAMESPACE_PATTERN = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+
+
 class InvestigateRequest(BaseModel):
-    # Kubernetes namespace names are DNS labels: lowercase letters, digits and "-"
     namespace: str | None = Field(
         default=None,
         max_length=63,
-        pattern=r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+        pattern=NAMESPACE_PATTERN,
         description="Namespace to investigate. Leave empty for all namespaces.",
         examples=["demo"],
     )
