@@ -17,7 +17,9 @@ HISTORY_LIMIT = 20
 def save_result(response: InvestigateResponse, cluster: str) -> int | None:
     """Store the outcome of a finished investigation. Returns the row id (None if not saved)."""
     diagnosis = response.diagnosis
-    if diagnosis and diagnosis.issues:
+    if response.ai_skipped:
+        root_cause = "Cluster appears healthy"
+    elif diagnosis and diagnosis.issues:
         root_cause = diagnosis.issues[0].root_cause  # issues are ordered most severe first
     elif diagnosis:
         root_cause = "No problems found"
@@ -28,7 +30,7 @@ def save_result(response: InvestigateResponse, cluster: str) -> int | None:
             cluster=cluster,
             namespace=response.investigation.namespace,
             root_cause=root_cause,
-            confidence=diagnosis.overall_confidence if diagnosis else None,
+            confidence=diagnosis.overall_confidence if diagnosis and not response.ai_skipped else None,
             status=response.status,
             issue_count=len(diagnosis.issues) if diagnosis else 0,
             model_used=response.model_used,

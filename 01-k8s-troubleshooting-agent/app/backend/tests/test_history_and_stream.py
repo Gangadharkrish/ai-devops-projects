@@ -8,10 +8,9 @@ from app.ai import agent
 from app.ai.llm_client import LLMError
 from app.db import database
 from app.kubernetes import executor
-from app.kubernetes.executor import KubectlResult
 from app.main import app
 from app.services import stream_service
-from tests.test_investigation import fake_cluster  # noqa: F401 - pytest fixture
+from tests.test_investigation import fake_cluster, unreachable_kubectl  # noqa: F401 - pytest fixture
 
 client = TestClient(app)
 
@@ -73,11 +72,12 @@ def test_ai_failure_saved_as_partial(fake_cluster, monkeypatch):  # noqa: F811
 
 
 def test_unreachable_cluster_saved_as_failed(monkeypatch):
-    monkeypatch.setattr(executor, "run_kubectl", lambda args, timeout=30: KubectlResult("kubectl", False, error="refused"))
+    monkeypatch.setattr(executor, "run_kubectl", unreachable_kubectl)
     assert client.post("/investigate", json={"namespace": "demo"}).status_code == 503
     row = client.get("/history").json()[0]
     assert row["status"] == "failed"
-    assert row["root_cause"] == "Could not reach the Kubernetes cluster"
+    assert row["root_cause"] == "Unable to connect to Kubernetes cluster"
+    assert row["cluster"] == "kind-ai-agent"
 
 
 def test_history_unavailable_is_clean_503(monkeypatch):
@@ -121,11 +121,13 @@ def test_stream_ai_failure_still_returns_evidence(fake_cluster, monkeypatch):  #
 
 
 def test_stream_unreachable_cluster_sends_failed(monkeypatch):
-    monkeypatch.setattr(executor, "run_kubectl", lambda args, timeout=30: KubectlResult("kubectl", False, error="refused"))
+    monkeypatch.setattr(executor, "run_kubectl", unreachable_kubectl)
     events = parse_sse(client.get("/investigate/stream", params={"namespace": "demo"}).text)
     name, data = events[-1]
     assert name == "failed"
-    assert data["message"] == "Could not reach the Kubernetes cluster"
+    assert data["code"] == "cluster_unreachable"
+    assert data["title"] == "Unable to connect to Kubernetes cluster"
+    assert any("kubeconfig" in hint for hint in data["hints"])
 
 
 def test_stream_sends_keepalive_while_waiting(fake_cluster, monkeypatch):  # noqa: F811

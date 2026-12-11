@@ -7,6 +7,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /code
 
+# Build-time only: make downloads (curl for kubectl, pip) use the classic TLS key
+# exchange (X25519 / P-256). OpenSSL 3.5's default post-quantum handshake sends a
+# bigger first packet that some networks (e.g. this codespace, MTU problem) drop,
+# so downloads hang. An ARG (not ENV) is set during RUN steps only: the running
+# app keeps OpenSSL's defaults. Disable with --build-arg OPENSSL_CONF=/usr/lib/ssl/openssl.cnf
+RUN printf 'openssl_conf = c\n[c]\nssl_conf = s\n[s]\nsystem_default = d\n[d]\nGroups = X25519:P-256:P-384\n' \
+    > /etc/ssl/openssl-build-classic-tls.cnf
+ARG OPENSSL_CONF=/etc/ssl/openssl-build-classic-tls.cnf
+
 # kubectl: the investigation layer shells out to it (read-only commands).
 # Keep the version within +/-1 minor of the cluster (kind cluster runs v1.31).
 ARG KUBECTL_VERSION=v1.31.4

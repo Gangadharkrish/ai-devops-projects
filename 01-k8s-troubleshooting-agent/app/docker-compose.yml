@@ -1,7 +1,12 @@
 services:
   backend:
+    # Explicit name so scripts/build-app.sh (buildx bake) and compose use the same image
+    image: app-backend
     build:
       context: ./backend
+      # Build on the host's network: in this codespace, pip can't reach pypi.org
+      # from Docker's default build network (MTU problem).
+      network: host
       args:
         # The container user gets your UID, so it can write the mounted
         # backend/data/ folder (investigation history). Default 1000 = codespace user.
@@ -35,8 +40,12 @@ services:
       retries: 5
 
   frontend:
+    # Explicit name so scripts/build-app.sh (buildx bake) and compose use the same image
+    image: app-frontend
     build:
       context: ./frontend
+      # Build on the host's network (same reason as the backend)
+      network: host
       args:
         # The BROWSER calls the API, so this is the URL as seen from your machine
         NEXT_PUBLIC_API_BASE_URL: http://localhost:8000

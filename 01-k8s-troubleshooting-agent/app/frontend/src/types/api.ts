@@ -60,13 +60,15 @@ export interface InvestigateResponse {
   errors: Record<string, string>; // errors.ai = why the AI analysis failed
   diagnosis: Diagnosis | null;
   model_used: string | null;
+  ai_skipped: boolean; // true = nothing unhealthy found, AI not called
+  cluster: string | null; // kubeconfig context that was investigated
   investigation: Investigation;
   history_id?: number | null;
 }
 
 // ---------- Realtime progress (SSE "step" events) ----------
 
-export type StepStatus = "pending" | "running" | "done" | "error";
+export type StepStatus = "pending" | "running" | "done" | "error" | "skipped";
 
 export interface StepEvent {
   step: string;
@@ -74,9 +76,30 @@ export interface StepEvent {
   detail?: string;
 }
 
-export interface FailedEvent {
+// Beginner-friendly error from the backend (no stack traces)
+export interface FriendlyError {
+  code: string; // e.g. "cluster_unreachable", "kubeconfig_missing", "unknown_context", "kubectl_timeout"
+  title: string;
   message: string;
+  hints: string[];
+  details?: string | null;
+}
+
+// Final SSE event when the investigation could not run
+export interface FailedEvent extends FriendlyError {
   errors: Record<string, string>;
+}
+
+// ---------- Clusters (kubeconfig contexts) ----------
+
+export interface Cluster {
+  name: string;
+  current: boolean;
+}
+
+export interface ClustersResponse {
+  clusters: Cluster[];
+  current: string | null;
 }
 
 // ---------- History ----------

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { HISTORY_QUERY_KEY } from "@/hooks/useHistory";
 import { INVESTIGATION_TIMEOUT_MS, investigationStreamUrl } from "@/services/api";
-import type { FailedEvent, InvestigateResponse, StepEvent, StepStatus } from "@/types/api";
+import type { FailedEvent, FriendlyError, InvestigateResponse, StepEvent, StepStatus } from "@/types/api";
 
 // Same order as the backend (app/services/stream_service.py)
 export const STEPS = [
@@ -36,7 +36,7 @@ export function useInvestigation() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [steps, setSteps] = useState<Record<string, StepState>>(initialSteps);
   const [result, setResult] = useState<InvestigateResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FriendlyError | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -50,9 +50,9 @@ export function useInvestigation() {
   useEffect(() => stop, [stop]); // close the stream if the page is left
 
   const fail = useCallback(
-    (message: string) => {
+    (friendly: FriendlyError) => {
       stop();
-      setError(message);
+      setError(friendly);
       setPhase("error");
       // Mark the step that was running as failed
       setSteps((prev) =>
@@ -65,17 +65,23 @@ export function useInvestigation() {
   );
 
   const start = useCallback(
-    (namespace: string) => {
+    (namespace: string, cluster: string | null) => {
       stop();
       setPhase("running");
       setSteps(initialSteps());
       setResult(null);
       setError(null);
 
-      const source = new EventSource(investigationStreamUrl(namespace));
+      const source = new EventSource(investigationStreamUrl(namespace, cluster));
       sourceRef.current = source;
       timerRef.current = setTimeout(
-        () => fail(`The investigation took longer than ${INVESTIGATION_TIMEOUT_MS / 60000} minutes and was stopped.`),
+        () =>
+          fail({
+            code: "timeout",
+            title: "The investigation took too long",
+            message: `No result after ${INVESTIGATION_TIMEOUT_MS / 60000} minutes, so it was stopped.`,
+            hints: ["Free AI models are sometimes very slow or busy: try again in a few minutes"],
+          }),
         INVESTIGATION_TIMEOUT_MS,
       );
 
@@ -93,7 +99,12 @@ export function useInvestigation() {
           // handled below
         }
         if (!data || !data.investigation) {
-          fail("The backend returned an empty response.");
+          fail({
+            code: "empty_response",
+            title: "Empty response",
+            message: "The backend finished but returned no result.",
+            hints: ["Try again", "Check the backend logs: docker compose logs backend"],
+          });
           return;
         }
         setResult(data);
@@ -103,14 +114,19 @@ export function useInvestigation() {
 
       source.addEventListener("failed", (event) => {
         const data = JSON.parse((event as MessageEvent).data) as FailedEvent;
-        fail(data.message);
+        fail(data);
         queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY });
       });
 
       // Network problem, backend down, or the connection dropped before a result
       source.onerror = () => {
         if (sourceRef.current === source) {
-          fail("Lost connection to the backend. Is it running on port 8000?");
+          fail({
+            code: "connection_lost",
+            title: "Lost connection to the backend",
+            message: "The live connection to the API closed before the investigation finished.",
+            hints: ["Check that the backend is running: docker compose ps", "Then click Investigate again"],
+          });
         }
       };
     },

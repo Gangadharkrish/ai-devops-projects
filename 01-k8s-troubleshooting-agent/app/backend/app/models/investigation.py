@@ -40,4 +40,8 @@ class InvestigateResponse(BaseModel):
     # AI result (None if analysis was skipped or failed)
     diagnosis: Diagnosis | None = None
     model_used: str | None = None
+    # True when no unhealthy resources were found, so the AI call was skipped
+    ai_skipped: bool = False
+    # kubeconfig context that was investigated
+    cluster: str | None = None
     investigation: Investigation

@@ -9,6 +9,24 @@ API:
 - `POST /investigate` evidence + AI diagnosis as one JSON response
 - `GET  /investigate/stream?namespace=demo` the same, as Server-Sent Events (progress steps, then `diagnosis`)
 - `GET  /history` the 20 most recent investigations (stored in `backend/data/investigations.db`)
+- `GET  /clusters` the clusters (kubeconfig contexts) you can investigate
+
+`/investigate` and `/investigate/stream` take `?cluster=<context>` (default: the current
+context). The name must be one of the kubeconfig contexts; every kubectl call then runs
+with `--context <context>`. If nothing unhealthy is found, the AI call is skipped and the
+dashboard shows "No critical Kubernetes issues detected. Cluster appears healthy."
+
+## Test with real failures
+
+`../test-scenarios/broken-apps.yaml` creates 4 broken apps in namespace `demo`:
+CrashLoopBackOff (missing `DATABASE_URL`), ImagePullBackOff (bad image tag),
+OOMKilled (50Mi limit) and a Service whose selector matches no pods.
+
+```bash
+kubectl apply -f ../test-scenarios/broken-apps.yaml
+docker compose up -d
+cd backend && RUN_E2E=1 pytest tests/e2e -v   # real cluster + real AI, takes a few minutes
+```
 
 ## Run with Docker
 

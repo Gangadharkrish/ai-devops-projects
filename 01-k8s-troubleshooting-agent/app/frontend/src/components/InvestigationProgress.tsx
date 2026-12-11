@@ -7,6 +7,7 @@ const ICONS: Record<StepState["status"], { icon: string; className: string }> = 
   running: { icon: "◌", className: "animate-spin text-blue-400" },
   done: { icon: "✓", className: "text-emerald-400" },
   error: { icon: "✗", className: "text-red-400" },
+  skipped: { icon: "–", className: "text-slate-500" },
 };
 
 export function InvestigationProgress({ steps }: { steps: Record<string, StepState> }) {

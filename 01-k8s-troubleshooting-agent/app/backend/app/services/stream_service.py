@@ -10,7 +10,10 @@ and sends an event after each step:
 
 or, if the investigation could not run:
 
-    event: failed     data: {"message": "...", "errors": {...}}
+    event: failed     data: {"code", "title", "message", "hints", "details", "errors"}
+
+Every kubectl call runs with `--context <cluster>` (validated against the kubeconfig).
+If nothing unhealthy is found, the AI step is skipped ("skipped" status).
 
 Each blocking step runs in a worker thread. While it runs (the AI step can take
 minutes) a ": keep-alive" SSE comment is sent every 15 s so proxies and the
@@ -24,6 +27,9 @@ from typing import Any
 
 from loguru import logger
 
+from app.core.friendly_errors import FriendlyError, from_kubectl_errors
+from app.kubernetes.clusters import ClusterError, resolve_cluster
+from app.kubernetes.executor import in_context
 from app.kubernetes.inspectors import (
     analyze_events,
     collect_logs,
@@ -33,7 +39,7 @@ from app.kubernetes.inspectors import (
 )
 from app.models.investigation import InvestigateResponse
 from app.services import history_service
-from app.services.diagnosis_service import cluster_unreachable, diagnose
+from app.services.diagnosis_service import cluster_unreachable, diagnose, should_skip_ai
 from app.services.investigation_service import section_errors
 
 KEEPALIVE_SECONDS = 15.0
@@ -57,6 +63,10 @@ def step_event(step: str, status: str, detail: str | None = None) -> str:
     if detail:
         data["detail"] = detail
     return sse("step", data)
+
+
+def failed_event(friendly: FriendlyError, errors: dict[str, str] | None = None) -> str:
+    return sse("failed", {**friendly.to_dict(), "errors": errors or {}})
 
 
 class _Holder:
@@ -92,13 +102,25 @@ def _section_detail(name: str, section: dict[str, Any]) -> str | None:
     return None
 
 
-async def investigation_events(namespace: str | None, cluster: str) -> AsyncIterator[str]:
-    """The SSE stream for one investigation."""
+async def investigation_events(namespace: str | None, requested_cluster: str | None) -> AsyncIterator[str]:
+    """The SSE stream for one investigation. `requested_cluster` None = current context."""
     scope = namespace or "all namespaces"
-    logger.info("Streaming investigation started ({}, cluster {})", scope, cluster)
     yield "retry: 86400000\n\n"  # ask the browser not to auto-reconnect (that would start a new investigation)
 
     try:
+        # 1. Which cluster? Only a context that exists in the kubeconfig is accepted.
+        holder = _Holder()
+        try:
+            async for keepalive in _run_blocking(lambda: resolve_cluster(requested_cluster), holder):
+                yield keepalive
+        except ClusterError as exc:
+            history_service.save_failure(requested_cluster or "unknown", namespace, exc.friendly.title)
+            yield failed_event(exc.friendly)
+            return
+        cluster: str = holder.value
+        logger.info("Streaming investigation started ({}, cluster {})", scope, cluster)
+
+        # 2. Evidence, one step at a time, every kubectl call with --context <cluster>
         sections: dict[str, Any] = {}
         evidence_steps: list[tuple[str, str, Callable[[], Any]]] = [
             (STEP_PODS, "pods", lambda: inspect_pods(namespace)),
@@ -111,7 +133,7 @@ async def investigation_events(namespace: str | None, cluster: str) -> AsyncIter
         for step, name, fn in evidence_steps:
             yield step_event(step, "running")
             holder = _Holder()
-            async for keepalive in _run_blocking(fn, holder):
+            async for keepalive in _run_blocking(in_context(cluster, fn), holder):
                 yield keepalive
             sections[name] = holder.value
             status = "error" if holder.value.get("error") else "done"
@@ -120,19 +142,25 @@ async def investigation_events(namespace: str | None, cluster: str) -> AsyncIter
         investigation = {"namespace": namespace, **sections}
         errors = section_errors(investigation)
         if cluster_unreachable(errors):
-            message = "Could not reach the Kubernetes cluster"
-            history_service.save_failure(cluster, namespace, message)
-            yield sse("failed", {"message": message, "errors": errors})
+            friendly = from_kubectl_errors(errors)
+            history_service.save_failure(cluster, namespace, friendly.title)
+            yield failed_event(friendly, errors)
             return
 
-        yield step_event(STEP_AI, "running", "Asking the AI model (this can take a few minutes)")
+        # 3. AI reasoning (skipped when nothing is unhealthy)
+        if should_skip_ai(investigation, errors):
+            yield step_event(STEP_AI, "skipped", "No unhealthy resources found, so no AI call needed")
+        else:
+            yield step_event(STEP_AI, "running", "Asking the AI model (this can take a few minutes)")
         holder = _Holder()
-        async for keepalive in _run_blocking(lambda: diagnose(investigation, errors), holder):
+        async for keepalive in _run_blocking(lambda: diagnose(investigation, errors, cluster=cluster), holder):
             yield keepalive
         response: InvestigateResponse = holder.value
 
-        if response.diagnosis is None:
-            yield step_event(STEP_AI, "error", response.errors.get("ai", "AI analysis failed"))
+        if response.ai_skipped:
+            yield step_event(STEP_ROOT_CAUSE, "done", "Cluster appears healthy")
+        elif response.diagnosis is None:
+            yield step_event(STEP_AI, "error", "The AI analysis did not finish")
             yield step_event(STEP_ROOT_CAUSE, "error", "No diagnosis: see the evidence summary")
         else:
             yield step_event(STEP_AI, "done", f"Answered by {response.model_used}")
@@ -141,10 +169,17 @@ async def investigation_events(namespace: str | None, cluster: str) -> AsyncIter
 
         history_id = history_service.save_result(response, cluster)
         yield sse("diagnosis", {**response.model_dump(mode="json"), "history_id": history_id})
-        logger.info("Streaming investigation finished ({})", scope)
+        logger.info("Streaming investigation finished ({}, cluster {})", scope, cluster)
     except asyncio.CancelledError:
         logger.info("Client closed the investigation stream ({})", scope)
         raise
     except Exception:  # noqa: BLE001 - always end the stream with a clear event
         logger.exception("Streaming investigation crashed")
-        yield sse("failed", {"message": "Unexpected server error during the investigation", "errors": {}})
+        yield failed_event(
+            FriendlyError(
+                code="internal_error",
+                title="Something went wrong",
+                message="The investigation stopped because of an unexpected server error.",
+                hints=["Try again", "Check the backend logs: docker compose logs backend"],
+            )
+        )

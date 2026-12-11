@@ -22,6 +22,7 @@ export function HistoryTable() {
         <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
           <tr>
             <th className="px-4 py-2">Time</th>
+            <th className="px-4 py-2">Cluster</th>
             <th className="px-4 py-2">Namespace</th>
             <th className="px-4 py-2">Top root cause</th>
             <th className="px-4 py-2">Issues</th>
@@ -34,6 +35,7 @@ export function HistoryTable() {
           {data.map((row) => (
             <tr key={row.id} className="align-top">
               <td className="whitespace-nowrap px-4 py-2 text-slate-400">{new Date(row.timestamp).toLocaleString()}</td>
+              <td className="px-4 py-2 font-mono text-slate-300">{row.cluster}</td>
               <td className="px-4 py-2 font-mono text-slate-300">{row.namespace ?? "all"}</td>
               <td className="px-4 py-2 text-slate-200">{row.root_cause ?? "—"}</td>
               <td className="px-4 py-2 text-slate-300">{row.issue_count}</td>

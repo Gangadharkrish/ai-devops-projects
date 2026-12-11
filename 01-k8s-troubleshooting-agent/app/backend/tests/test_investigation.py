@@ -111,8 +111,29 @@ SERVICES = {
 DNS_PODS = {"items": [{"status": {"conditions": [{"type": "Ready", "status": "True"}]}}]}
 
 
+CONTEXTS = ["kind-ai-agent", "kind-other"]
+
+
+def fake_config(args):
+    """Answers for `kubectl config ...` (the kubeconfig has two contexts)."""
+    if args[:2] == ["config", "get-contexts"]:
+        return KubectlResult(command="kubectl config get-contexts", success=True, stdout="\n".join(CONTEXTS) + "\n")
+    if args[:2] == ["config", "current-context"]:
+        return KubectlResult(command="kubectl config current-context", success=True, stdout="kind-ai-agent\n")
+    return None
+
+
+def unreachable_kubectl(args, timeout=30):
+    """Kubeconfig is fine, but the cluster's API server does not answer."""
+    return fake_config(args) or KubectlResult(
+        command="kubectl", success=False, error="The connection to the server 127.0.0.1:43473 was refused"
+    )
+
+
 def fake_kubectl(args, timeout=30):
     """Pretend to be kubectl: answer based on the resource requested."""
+    if args[0] == "config":
+        return fake_config(args)
     if args[0] == "logs":
         text = "starting\nERROR: DATABASE_URL is not set\n"
         return KubectlResult(command="kubectl logs", success=True, stdout=text)
@@ -172,10 +193,7 @@ def test_investigate_rejects_bad_namespace():
 
 
 def test_investigate_returns_503_when_cluster_unreachable(monkeypatch):
-    def broken(args, timeout=30):
-        return KubectlResult(command="kubectl", success=False, error="connection refused")
-
-    monkeypatch.setattr(executor, "run_kubectl", broken)
+    monkeypatch.setattr(executor, "run_kubectl", unreachable_kubectl)
     response = client.post("/investigate", json={"namespace": "demo"})
     assert response.status_code == 503
 
