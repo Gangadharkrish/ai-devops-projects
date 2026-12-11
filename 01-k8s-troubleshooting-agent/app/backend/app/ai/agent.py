@@ -5,6 +5,7 @@
 """
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from loguru import logger
@@ -26,11 +27,17 @@ def build_prompt(investigation_data: dict[str, Any]) -> list[dict[str, str]]:
     return build_messages(investigation_data)
 
 
+def has_failing_pods(investigation_data: dict[str, Any]) -> bool:
+    return bool((investigation_data.get("pods") or {}).get("problematic_pods"))
+
+
 def analyze(investigation_data: dict[str, Any]) -> AgentResult:
     """Ask the LLM to diagnose the evidence. Never raises: errors go in `error`."""
     messages = build_prompt(investigation_data)
     try:
-        result = chat_json(messages, parse_diagnosis)
+        # With failing pods, a diagnosis with no issues is wrong: try the next model
+        parse = partial(parse_diagnosis, expect_issues=has_failing_pods(investigation_data))
+        result = chat_json(messages, parse)
     except LLMError as exc:
         return AgentResult(error=str(exc))
     except Exception:  # noqa: BLE001 - a bug here must not crash /investigate

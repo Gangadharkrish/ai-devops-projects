@@ -17,14 +17,19 @@ MAX_EVIDENCE_CHARS = 12_000  # hard cap on the evidence JSON
 
 SYSTEM_PROMPT = """You are a Senior Kubernetes SRE investigating a production incident.
 
-You receive evidence collected with read-only kubectl commands: pod status, logs,
-warning events, deployment health and networking findings.
+You receive evidence collected with read-only kubectl commands: pod status,
+Services and their endpoints, logs, warning events, deployment health and cluster DNS.
 
 Rules:
 - Correlate the evidence (pod state + logs + events + deployment + service) to find
   the ROOT CAUSE. Do not just repeat log lines.
 - Report one issue per distinct problem. Order issues by severity (most severe first).
   Healthy resources are not issues.
+- Check every Service. A Service whose selector matches no pods (no endpoints) is a
+  problem even when all pods are Running. Compare the selector with the pod labels
+  (see services_and_endpoints: selector, matching_pods, similar_pod_labels).
+- Problems in kube-system right after a node restart are usually temporary; list them
+  last with lower confidence.
 - Only use facts from the evidence. If the evidence is not enough, say what is missing
   and lower the confidence.
 - Fixes must be concrete, Kubernetes-specific and beginner friendly. Name the exact
@@ -142,23 +147,39 @@ def _deployments(deployments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _network(network: dict[str, Any]) -> dict[str, Any]:
-    dns = network.get("dns") or {}
-    return {
-        "error": network.get("error"),
-        "services_with_issues": [
+def _services(network: dict[str, Any]) -> dict[str, Any]:
+    """Services with problems (e.g. a selector that matches no pods = no endpoints)."""
+    services = []
+    for svc in (network.get("services_with_issues") or [])[:MAX_ITEMS]:
+        selector = svc.get("selector") or {}
+        services.append(
             {
-                "name": s.get("name"),
-                "namespace": s.get("namespace"),
-                "selector": s.get("selector"),
-                "matching_pods": s.get("matching_pods"),
-                "ready_endpoints": s.get("ready_endpoints"),
-                "issues": s.get("issues"),
+                "service": f"{svc.get('namespace')}/{svc.get('name')}",
+                "type": svc.get("type"),
+                "selector": ", ".join(f"{k}={v}" for k, v in selector.items()) or None,
+                "matching_pods": svc.get("matching_pods"),
+                "ready_endpoints": svc.get("ready_endpoints"),
+                "problems": [
+                    {
+                        "type": issue.get("type"),
+                        "detail": _cut(issue.get("detail"), 200),
+                        "similar_pod_labels": issue.get("similar_pod_labels"),
+                    }
+                    for issue in svc.get("issues") or []
+                    if isinstance(issue, dict)
+                ],
             }
-            for s in (network.get("services_with_issues") or [])[:MAX_ITEMS]
-        ],
-        "dns": {"healthy": dns.get("healthy"), "issues": dns.get("issues")},
+        )
+    return {
+        "total_services": network.get("total_services"),
+        "error": network.get("error"),
+        "services_with_problems": services,
     }
+
+
+def _dns(network: dict[str, Any]) -> dict[str, Any]:
+    dns = network.get("dns") or {}
+    return {"healthy": dns.get("healthy"), "issues": dns.get("issues"), "error": dns.get("error")}
 
 
 def _drop_empty(value: Any) -> Any:
@@ -173,13 +194,16 @@ def _drop_empty(value: Any) -> Any:
 
 def compact_evidence(investigation: dict[str, Any]) -> dict[str, Any]:
     """The prompt 02 payload, reduced to what matters for diagnosis."""
+    network = investigation.get("network") or {}
+    # Services come right after pods so they are not buried at the end of the prompt
     evidence = {
         "namespace": investigation.get("namespace") or "all namespaces",
         "pod_status": _pods(investigation.get("pods") or {}),
+        "services_and_endpoints": _services(network),
         "logs": _logs(investigation.get("logs") or {}),
         "events": _events(investigation.get("events") or {}),
         "deployment_health": _deployments(investigation.get("deployments") or {}),
-        "networking": _network(investigation.get("network") or {}),
+        "cluster_dns": _dns(network),
     }
     return _drop_empty(evidence)
 
@@ -194,12 +218,34 @@ def evidence_to_text(evidence: dict[str, Any]) -> str:
     return text
 
 
+def _checklist(investigation: dict[str, Any]) -> str:
+    """Resources the answer must cover, so none is skipped (e.g. a Service while pods run fine)."""
+    pods = [p.get("name") for p in (investigation.get("pods") or {}).get("problematic_pods") or []]
+    services = [
+        f"{s.get('namespace')}/{s.get('name')}"
+        for s in (investigation.get("network") or {}).get("services_with_issues") or []
+    ]
+    lines = []
+    if pods:
+        lines.append(f"- Failing pods ({len(pods)}): {', '.join(pods[:MAX_ITEMS])}")
+    if services:
+        lines.append(
+            f"- Services with problems ({len(services)}): {', '.join(services[:MAX_ITEMS])}. "
+            "Each one is its own issue, even if the pods behind it are Running."
+        )
+    if not lines:
+        return ""
+    return "Checklist, every item below must appear in your issues:\n" + "\n".join(lines) + "\n\n"
+
+
 def build_messages(investigation: dict[str, Any]) -> list[dict[str, str]]:
     """Chat messages for the LLM: system prompt + evidence."""
     evidence_text = evidence_to_text(compact_evidence(investigation))
     user_prompt = (
-        "Kubernetes evidence (sections: pod_status, logs, events, deployment_health, networking):\n\n"
+        "Kubernetes evidence (sections: pod_status, services_and_endpoints, logs, events, "
+        "deployment_health, cluster_dns):\n\n"
         f"{evidence_text}\n\n"
+        f"{_checklist(investigation)}"
         "Diagnose every problem in this evidence. Reply with the JSON object only."
     )
     return [
